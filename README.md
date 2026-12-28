@@ -114,6 +114,7 @@ mainnet/             sovr-1 (mainnet)
 testnet/             test-sovr-1 (public testnet) — same shape as mainnet/
 alpine/              native Alpine/OpenRC node install (install.sh, OpenRC unit, conf.d template)
 deploy/validator/    docker-compose validator method (become-a-validator.md, configure.sh, compose file)
+deploy/verifier-seat/  SOVR ↔ Base bridge verifier seat kit (GETTING-STARTED.md, gate, compose, Kubernetes)
 ```
 
 ## Verify the genesis against the live network

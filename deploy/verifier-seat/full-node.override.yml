@@ -1,0 +1,38 @@
+# Turns the validator compose (deploy/validator/docker-compose.yml) into the
+# SOVR full node a verifier seat reads from. Copy it next to that file as
+# docker-compose.override.yml; Docker Compose loads it automatically.
+# Walkthrough: FULL-NODE.md.
+#
+# Ports. The validator compose publishes RPC, REST and gRPC on 127.0.0.1 only.
+# The seat's containers are in another compose project and can't reach the
+# host's loopback, so this also publishes the three ports on the VM's PRIVATE
+# IP (NODE_PRIVATE_IP in deploy/validator/.env). Compose ADDS these to the
+# validator compose's list, so the loopback bindings stay; the seat therefore
+# publishes its own metrics on host ports 9190/9191, not 9090. A private IP is
+# not a firewall: also restrict 26657, 1317 and 9090 in your cloud firewall
+# (FULL-NODE.md step 4). Never use 0.0.0.0 or a public IP here.
+#
+# Settings. The node's entrypoint already defaults to these, but a seat breaks
+# without them, so they are pinned here rather than left to defaults:
+#   MIN_RETAIN_BLOCKS=0           keep every block (the validator re-reads the
+#                                 bridge's history from index.from)
+#   DISCARD_ABCI_RESPONSES=false  keep each block's results (events), which
+#                                 the validator indexes
+#   MEMPOOL_TYPE=flood            accept transactions: the SOVR-origin
+#                                 validator broadcasts its announce through
+#                                 this node
+#   TX_INDEX=kv                   index transactions (the upstream default)
+#   API_ENABLE / GRPC_ENABLE      serve REST and gRPC
+services:
+  sovr-validator:
+    environment:
+      MIN_RETAIN_BLOCKS: "0"
+      DISCARD_ABCI_RESPONSES: "false"
+      MEMPOOL_TYPE: flood
+      TX_INDEX: kv
+      API_ENABLE: "true"
+      GRPC_ENABLE: "true"
+    ports:
+      - "${NODE_PRIVATE_IP:?set NODE_PRIVATE_IP in .env to this VM's private IP}:26657:26657"
+      - "${NODE_PRIVATE_IP}:1317:1317"
+      - "${NODE_PRIVATE_IP}:9090:9090"

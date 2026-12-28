@@ -1,0 +1,125 @@
+# One SOVR bridge verifier seat: a SOVR-origin validator and a Base-origin
+# validator, the official Hyperlane agent image pinned by digest (the same
+# digest as VERSIONS), plus a chain-identity gate.
+#
+# Secrets: each validator receives ONLY its own origin key and the bucket
+# credential, by name, from .env (compose interpolates ${VAR} from .env; there
+# is deliberately no env_file, which would hand every variable to every
+# container). The gate receives no secret at all. Chain names MUST match the
+# keys under "chains" in agent-config.json received from Sovren operations.
+#
+# Gate (gate.sh; README §7, trigger 7a): every 5 minutes it validates an
+# immutable snapshot of agent-config.json — every rpcUrls/grpcUrls/restUrls
+# entry of both chains; the chain and domain ids; the mailbox, merkle tree
+# hook and validator announce of both chains against the constants in
+# pins.sh; blocks.reorgPeriod (the governance value); on every Base RPC a fresh finalized
+# block and eth_getLogs over the configured index.chunk range; provider
+# overrides are refused — and
+# publishes that snapshot plus a marker in the shared `gate` volume. The validators do NOT mount agent-config.json: each
+# loads a private copy of the published snapshot, on EVERY start (including
+# Docker's automatic restarts after a crash or host reboot) and only from a
+# gate pass made AFTER that start, and stops if the
+# marker is lost or names a different config than the one it loaded.
+
+x-validator: &validator
+  image: ghcr.io/hyperlane-xyz/hyperlane-agent:agents-v2.3.0@sha256:6414aecfdc1b6ea2e364019f672004c113c2a347dd4d1343aa856921d1e0a685
+  restart: unless-stopped
+  entrypoint: ["tini", "--", "/bin/bash", "/seat/validator-entrypoint.sh"]
+  depends_on:
+    gate:
+      condition: service_started
+  logging:
+    driver: json-file
+    options: { max-size: "20m", max-file: "5" }
+  mem_limit: 512m
+
+services:
+  gate:
+    # built locally from digest-pinned publisher images; no package installs
+    build:
+      context: .
+      dockerfile: Dockerfile.gate
+    image: sovr-verifier-gate:local
+    restart: unless-stopped
+    command: ["/bin/sh", "/seat/gate.sh"]
+    environment:
+      SOVR_CHAIN_NAME: ${SOVR_CHAIN_NAME}
+      BASE_CHAIN_NAME: ${BASE_CHAIN_NAME}
+      SOVR_CHAIN_ID: ${SOVR_CHAIN_ID}
+      GATE_INTERVAL: "300"
+      # failed passes in a row before the validators stop (gate.sh); 1 = on the first
+      GATE_FAIL_THRESHOLD: ${GATE_FAIL_THRESHOLD:-3}
+    volumes:
+      - ./gate.sh:/seat/gate.sh:ro
+      - ./pins.sh:/seat/pins.sh:ro
+      - ./agent-config.json:/config/agent-config.json:ro
+      - gate:/gate
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "2" }
+
+  # Independent read-back of the pinned addresses (README §5.5), on demand
+  # only: `up` never starts it. Your own endpoints, passed on the command line:
+  #   docker compose run --rm -e SOVR_REST_URL=http://<your node>:1317 \
+  #     -e BASE_RPC_URLS="https://<provider A> https://<provider B>" readback
+  readback:
+    image: sovr-verifier-gate:local
+    build:
+      context: .
+      dockerfile: Dockerfile.gate
+    profiles: ["tools"]
+    command: ["/bin/sh", "/seat/readback.sh"]
+    environment:
+      SOVR_CHAIN_ID: ${SOVR_CHAIN_ID}
+      SOVR_CHAIN_NAME: ${SOVR_CHAIN_NAME}
+      BASE_CHAIN_NAME: ${BASE_CHAIN_NAME}
+      CONFIG_FILE: /config/agent-config.json
+    volumes:
+      - ./readback.sh:/seat/readback.sh:ro
+      - ./pins.sh:/seat/pins.sh:ro
+      - ./VERSIONS:/seat/VERSIONS:ro
+      - ./agent-config.json:/config/agent-config.json:ro
+
+  validator-sovr:
+    <<: *validator
+    environment:
+      ORIGIN: ${SOVR_CHAIN_NAME}
+      SIGNER_TYPE: cosmosKey
+      SIGNER_PREFIX: sovr
+      CHECKPOINT_FOLDER: sovr
+      HYP_VALIDATOR_KEY: ${SOVR_ORIGIN_KEY}
+      CHECKPOINT_BUCKET: ${CHECKPOINT_BUCKET}
+      CHECKPOINT_REGION: ${CHECKPOINT_REGION}
+      AWS_ACCESS_KEY_ID: ${CHECKPOINT_AWS_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${CHECKPOINT_AWS_SECRET_ACCESS_KEY}
+    volumes:
+      - ./validator-entrypoint.sh:/seat/validator-entrypoint.sh:ro
+      - gate:/gate:ro
+      - validator-sovr-db:/data
+    ports:
+      # host 9190, not 9090: a SOVR node on the same VM publishes gRPC on
+      # 127.0.0.1:9090 (FULL-NODE.md)
+      - "127.0.0.1:9190:9090"
+
+  validator-base:
+    <<: *validator
+    environment:
+      ORIGIN: ${BASE_CHAIN_NAME}
+      SIGNER_TYPE: hexKey
+      CHECKPOINT_FOLDER: base
+      HYP_VALIDATOR_KEY: ${BASE_ORIGIN_KEY}
+      CHECKPOINT_BUCKET: ${CHECKPOINT_BUCKET}
+      CHECKPOINT_REGION: ${CHECKPOINT_REGION}
+      AWS_ACCESS_KEY_ID: ${CHECKPOINT_AWS_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${CHECKPOINT_AWS_SECRET_ACCESS_KEY}
+    volumes:
+      - ./validator-entrypoint.sh:/seat/validator-entrypoint.sh:ro
+      - gate:/gate:ro
+      - validator-base-db:/data
+    ports:
+      - "127.0.0.1:9191:9090"
+
+volumes:
+  gate:
+  validator-sovr-db:
+  validator-base-db:

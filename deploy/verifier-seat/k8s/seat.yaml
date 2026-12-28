@@ -1,0 +1,198 @@
+# One SOVR bridge verifier seat on Kubernetes: the same three processes as
+# ../docker-compose.yml (gate, SOVR-origin validator, Base-origin validator),
+# in one pod, with the same scripts (../gate.sh, ../pins.sh,
+# ../validator-entrypoint.sh) and the same pinned images.
+# Walkthrough: ../GETTING-STARTED.md, part 3B.
+#
+# Apply into a namespace that holds only this seat:
+#   kubectl -n <ns> apply -f k8s/seat.yaml
+# after creating, in that namespace (GETTING-STARTED.md shows each command):
+#   ConfigMap seat-scripts      gate.sh, pins.sh, validator-entrypoint.sh
+#   ConfigMap seat-env          SOVR_CHAIN_NAME, BASE_CHAIN_NAME, SOVR_CHAIN_ID,
+#                               CHECKPOINT_BUCKET, CHECKPOINT_REGION
+#   Secret    seat-agent-config agent-config.json (from Sovren ops + your URLs;
+#                               a Secret because provider URLs carry keys/tokens)
+#   Secret    seat-keys         sovr-origin.hex, base-origin.hex
+#   Secret    seat-bucket       AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
+# A missing ConfigMap or Secret keeps the pod from starting: fail closed.
+#
+# How the gate works here, same as in compose: the gate container validates an
+# immutable snapshot of agent-config.json every 5 minutes and publishes that
+# snapshot plus a marker into the `gate` emptyDir. The validators never mount
+# seat-agent-config. Each runs a private copy of the published snapshot, only
+# after a gate pass made after its own start, and stops within a minute if the
+# marker goes away, goes stale or names another config. Update the Secret and
+# the change reaches the gate's mount within about a minute; nothing changes
+# for the validators until the gate has validated it.
+#
+# Keep replicas at 1. Two pods would sign with the same keys into the same
+# bucket folders.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: sovr-verifier-seat
+  labels:
+    app.kubernetes.io/name: sovr-verifier-seat
+spec:
+  serviceName: sovr-verifier-seat
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: sovr-verifier-seat
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: sovr-verifier-seat
+    spec:
+      # The agent image's unprivileged user. The gate runs as the same user;
+      # the emptyDirs are writable by it.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      # The keys are env vars of the two validator containers only. Nothing
+      # in this pod needs the Kubernetes API.
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      initContainers:
+        # The gate's tools, as in ../Dockerfile.gate, with nothing installed
+        # from a package repository. grpcurl: copied out of its publisher's
+        # image, pinned by digest. jq: its publisher's image is distroless (no
+        # shell to copy with), so the official release binary is downloaded
+        # and refused unless its sha256 matches the jq 1.7.1 release's
+        # sha256sum.txt.
+        - name: tools-grpcurl
+          image: fullstorydev/grpcurl:v1.9.3-alpine@sha256:4614424ed58e9b9837c48b6b8eadb9ef40491d5af3499bcc8b378e9c64a9e4a9
+          command: ["/bin/sh", "-ec", "cp /bin/grpcurl /tools/grpcurl"]
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {memory: 64Mi}
+          volumeMounts:
+            - {name: tools, mountPath: /tools}
+        - name: tools-jq
+          image: curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              case "$(uname -m)" in
+                x86_64)  a=amd64; sum=5942c9b0934e510ee61eb3e30273f1b3fe2590df93933a93d7c58b81d19c8ff5 ;;
+                aarch64) a=arm64; sum=4dd2d8a0661df0b22f1bb9a1f9830f06b6f3b8f7d91211a1ef5d7c4f06a8b4a5 ;;
+                *) echo "unsupported architecture $(uname -m)"; exit 1 ;;
+              esac
+              curl -fsSL -o /tools/jq.download "https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-linux-$a"
+              echo "$sum  /tools/jq.download" | sha256sum -c -
+              chmod 0555 /tools/jq.download && mv /tools/jq.download /tools/jq
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {memory: 64Mi}
+          volumeMounts:
+            - {name: tools, mountPath: /tools}
+      containers:
+        - name: gate
+          image: curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69
+          command: ["/bin/sh", "/seat/gate.sh"]
+          env:
+            - {name: PATH, value: "/tools:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}
+            - {name: SEAT_DIR, value: /seat}
+            - {name: CONFIG_FILE, value: /config/agent-config.json}
+            - {name: GATE_INTERVAL, value: "300"}
+            # failed passes in a row before the validators stop (gate.sh); "1" = on the first
+            - {name: GATE_FAIL_THRESHOLD, value: "3"}
+            - name: SOVR_CHAIN_NAME
+              valueFrom: {configMapKeyRef: {name: seat-env, key: SOVR_CHAIN_NAME}}
+            - name: BASE_CHAIN_NAME
+              valueFrom: {configMapKeyRef: {name: seat-env, key: BASE_CHAIN_NAME}}
+            - name: SOVR_CHAIN_ID
+              valueFrom: {configMapKeyRef: {name: seat-env, key: SOVR_CHAIN_ID}}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 128Mi}
+          volumeMounts:
+            - {name: scripts, mountPath: /seat, readOnly: true}
+            - {name: agent-config, mountPath: /config, readOnly: true}
+            - {name: gate, mountPath: /gate}
+            - {name: tools, mountPath: /tools, readOnly: true}
+
+        - name: validator-sovr
+          image: ghcr.io/hyperlane-xyz/hyperlane-agent:agents-v2.3.0@sha256:6414aecfdc1b6ea2e364019f672004c113c2a347dd4d1343aa856921d1e0a685
+          command: ["tini", "--", "/bin/bash", "/seat/validator-entrypoint.sh"]
+          env:
+            - name: ORIGIN
+              valueFrom: {configMapKeyRef: {name: seat-env, key: SOVR_CHAIN_NAME}}
+            - {name: SIGNER_TYPE, value: cosmosKey}
+            - {name: SIGNER_PREFIX, value: sovr}
+            - {name: CHECKPOINT_FOLDER, value: sovr}
+            - {name: METRICS_PORT, value: "9090"}
+            - name: HYP_VALIDATOR_KEY
+              valueFrom: {secretKeyRef: {name: seat-keys, key: sovr-origin.hex}}
+            - name: CHECKPOINT_BUCKET
+              valueFrom: {configMapKeyRef: {name: seat-env, key: CHECKPOINT_BUCKET}}
+            - name: CHECKPOINT_REGION
+              valueFrom: {configMapKeyRef: {name: seat-env, key: CHECKPOINT_REGION}}
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom: {secretKeyRef: {name: seat-bucket, key: AWS_ACCESS_KEY_ID}}
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: seat-bucket, key: AWS_SECRET_ACCESS_KEY}}
+          ports:
+            - {name: metrics-sovr, containerPort: 9090}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 512Mi}
+          volumeMounts:
+            # no agent-config mount: the validator runs only what the gate published
+            - {name: scripts, mountPath: /seat, readOnly: true}
+            - {name: gate, mountPath: /gate, readOnly: true}
+            - {name: data-sovr, mountPath: /data}
+
+        - name: validator-base
+          image: ghcr.io/hyperlane-xyz/hyperlane-agent:agents-v2.3.0@sha256:6414aecfdc1b6ea2e364019f672004c113c2a347dd4d1343aa856921d1e0a685
+          command: ["tini", "--", "/bin/bash", "/seat/validator-entrypoint.sh"]
+          env:
+            - name: ORIGIN
+              valueFrom: {configMapKeyRef: {name: seat-env, key: BASE_CHAIN_NAME}}
+            - {name: SIGNER_TYPE, value: hexKey}
+            - {name: CHECKPOINT_FOLDER, value: base}
+            - {name: METRICS_PORT, value: "9091"}
+            - name: HYP_VALIDATOR_KEY
+              valueFrom: {secretKeyRef: {name: seat-keys, key: base-origin.hex}}
+            - name: CHECKPOINT_BUCKET
+              valueFrom: {configMapKeyRef: {name: seat-env, key: CHECKPOINT_BUCKET}}
+            - name: CHECKPOINT_REGION
+              valueFrom: {configMapKeyRef: {name: seat-env, key: CHECKPOINT_REGION}}
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom: {secretKeyRef: {name: seat-bucket, key: AWS_ACCESS_KEY_ID}}
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: seat-bucket, key: AWS_SECRET_ACCESS_KEY}}
+          ports:
+            - {name: metrics-base, containerPort: 9091}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 512Mi}
+          volumeMounts:
+            - {name: scripts, mountPath: /seat, readOnly: true}
+            - {name: gate, mountPath: /gate, readOnly: true}
+            - {name: data-base, mountPath: /data}
+      volumes:
+        - name: scripts
+          configMap: {name: seat-scripts, defaultMode: 0555}
+        - name: agent-config
+          secret: {secretName: seat-agent-config}
+        - name: gate
+          emptyDir: {sizeLimit: 16Mi}
+        - name: tools
+          emptyDir: {sizeLimit: 64Mi}
+  volumeClaimTemplates:
+    # Each validator's local database (indexed merkle insertions and the last
+    # signed index). Losing it costs a re-index; signed checkpoints stay in the
+    # bucket. Uses the cluster's default StorageClass.
+    - metadata: {name: data-sovr}
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources: {requests: {storage: 2Gi}}
+    - metadata: {name: data-base}
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources: {requests: {storage: 2Gi}}

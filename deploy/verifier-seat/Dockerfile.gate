@@ -1,0 +1,12 @@
+# Image for the chain-identity gate (gate.sh). The gate is a security control,
+# so nothing is fetched from a package repository at build or run time: curl,
+# jq and grpcurl each come from their publisher's image, pinned by digest.
+# Built locally by `docker compose build gate` / `docker compose up -d`.
+FROM ghcr.io/jqlang/jq:1.7.1@sha256:096b83865ad59b5b02841f103f83f45c51318394331bf1995e187ea3be937432 AS jq
+FROM fullstorydev/grpcurl:v1.9.3@sha256:085e183ca334eb4e81ca81ee12cbb2b2737505d1d77f5e33dabc5d066593d998 AS grpcurl
+FROM curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69
+COPY --from=jq /jq /usr/local/bin/jq
+COPY --from=grpcurl /bin/grpcurl /usr/local/bin/grpcurl
+# root: the gate writes the marker into the shared named volume
+USER root
+ENTRYPOINT []

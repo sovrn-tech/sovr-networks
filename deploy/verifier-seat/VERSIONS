@@ -1,0 +1,7 @@
+# Pinned versions for the SOVR bridge verifier seat. readback.sh reads
+# HYPERLANE_REGISTRY_COMMIT; docker-compose.yml and k8s/seat.yaml pin the
+# same agent image digest. Change only with an announced release.
+HYPERLANE_AGENTS_VERSION=agents-v2.3.0
+HYPERLANE_AGENTS_IMAGE=ghcr.io/hyperlane-xyz/hyperlane-agent:agents-v2.3.0
+HYPERLANE_AGENTS_IMAGE_DIGEST=sha256:6414aecfdc1b6ea2e364019f672004c113c2a347dd4d1343aa856921d1e0a685
+HYPERLANE_REGISTRY_COMMIT=56c0ddc5b19ef2a7ce7ebdbe33109863ca8a5cb7

@@ -1,0 +1,4 @@
+# The seat's secrets and per-seat config: never commit them.
+.env
+.env.new
+agent-config.json
