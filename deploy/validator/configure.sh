@@ -76,9 +76,12 @@ if [ -n "$ext" ]; then
 	set_kv P2P_PORT_PUBLISH ""              # default: publish 26656 on all interfaces
 	echo "  EXTERNAL_ADDRESS=$ext (inbound enabled)"
 else
-	set_kv EXTERNAL_ADDRESS ""
+	# Outbound-only. The mainnet node image refuses a blank EXTERNAL_ADDRESS, so
+	# set the address the node advertises anyway when it has none: its listen
+	# address, tcp://0.0.0.0:26656, which no peer can dial.
+	set_kv EXTERNAL_ADDRESS "tcp://0.0.0.0:26656"
 	set_kv P2P_PORT_PUBLISH "127.0.0.1:26656:26656"   # bind loopback: outbound-only
-	echo "  outbound-only: EXTERNAL_ADDRESS blank, P2P bound to loopback (no inbound)."
+	echo "  outbound-only: EXTERNAL_ADDRESS=tcp://0.0.0.0:26656 (not dialable), P2P bound to loopback (no inbound)."
 fi
 
 # --- 2. moniker -------------------------------------------------------------

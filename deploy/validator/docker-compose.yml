@@ -35,12 +35,13 @@ services:
       KEYRING_BACKEND: ${KEYRING_BACKEND:-file}
 
       # Peering. SEEDS come from sovr-networks/mainnet/joining.md. EXTERNAL_ADDRESS
-      # is OPTIONAL — it only advertises how peers dial YOU. A NAT'd, outbound-only
-      # validator (no inbound 26656) signs and earns fine; leave it blank in that
-      # case. Set it only if you want inbound peers (your public IP/DNS or LB).
+      # only advertises how peers dial YOU. A NAT'd, outbound-only validator (no
+      # inbound 26656) signs and earns fine with tcp://0.0.0.0:26656, which no peer
+      # can dial; that is also the default here, since the mainnet image refuses a
+      # blank value. Set it only if you want inbound peers (your public IP/DNS or LB).
       SEEDS: ${SEEDS:?set SEEDS from mainnet/joining.md}
       PERSISTENT_PEERS: ${PERSISTENT_PEERS:-}
-      EXTERNAL_ADDRESS: ${EXTERNAL_ADDRESS:-}
+      EXTERNAL_ADDRESS: ${EXTERNAL_ADDRESS:-tcp://0.0.0.0:26656}
 
       # Integrity gates (mainnet-required). Both come from the official release:
       #   GENESIS_SHA256 — sha256 of the published genesis.json (mainnet/genesis.sha256)

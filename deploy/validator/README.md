@@ -97,7 +97,9 @@ canonical source of truth is the public `sovrn-tech/sovr-networks` repo
 
 You provide your **moniker** and — **only if you want inbound peers** — an
 **external address** (public IP/DNS or the load balancer in front of the node).
-An outbound-only / NAT'd validator needs neither; leave the address blank.
+An outbound-only / NAT'd validator needs neither: it keeps the pre-filled
+`EXTERNAL_ADDRESS=tcp://0.0.0.0:26656`, which no peer can dial. Don't blank it:
+the mainnet node image refuses to start without an external address.
 `configure.sh` also sizes `GOMEMLIMIT`/`MEMORY_LIMIT` to your box's RAM.
 
 > The entrypoint re-verifies the genesis sha256 and the in-image `sovrd` sha256
@@ -118,7 +120,8 @@ It writes `.env` from `.env.example`, then:
 - **Moniker** — your validator's public display name.
 - **External address** (optional) — auto-detects your public IP and offers to
   accept inbound on it or point at a **load balancer / elastic IP**; choose
-  `none` for outbound-only (it then binds P2P to loopback — no inbound).
+  `none` for outbound-only (it then sets `EXTERNAL_ADDRESS=tcp://0.0.0.0:26656`,
+  which no peer can dial, and binds P2P to loopback — no inbound).
 - **Memory sizing** — reads your RAM and sets `GOMEMLIMIT` (~75%) +
   `MEMORY_LIMIT` (~85%), and warns if you're under 4 GiB / have no swap. This is
   the OOM→jail guard, so don't skip it.
@@ -132,7 +135,8 @@ It writes `.env` from `.env.example`, then:
   avoiding the silent first-start failure in §10.
 
 To do it by hand instead, copy `.env.example` to `.env`, set `MONIKER`,
-`EXTERNAL_ADDRESS` (only if you want to be dialable), and **`GOMEMLIMIT` +
+`EXTERNAL_ADDRESS` (only if you want to be dialable; otherwise keep
+`tcp://0.0.0.0:26656`, never blank), and **`GOMEMLIMIT` +
 `MEMORY_LIMIT` per the table in `.env.example`** (compose requires `GOMEMLIMIT`
 — it's left unset so a small box can't be silently over-committed), then run the
 genesis / `launch.env` / `chown` steps that `configure.sh` performs. The
@@ -366,7 +370,9 @@ gossip with. (Opening inbound 26656 is not required for this.)
   ```
 - Node exits immediately on start → it's the mainnet integrity gate. Re-check
   `GENESIS_SHA256`, `BINARY_SHA256`, `SEEDS`, and `EXTERNAL_ADDRESS` in `.env`
-  (the log line names the failed check).
+  (the log line names the failed check). `ERROR: mainnet requires
+  EXTERNAL_ADDRESS` means it is blank: set `tcp://0.0.0.0:26656` for
+  outbound-only, or your public address for inbound.
 - No peers (`n_peers` = 0) → this is about **outbound** connectivity: confirm the
   node can reach the seeds (`SEEDS`) on port 26656 outbound, and add reliable
   `PERSISTENT_PEERS` if the seeds are flaky. Inbound 26656 does **not** need to be
