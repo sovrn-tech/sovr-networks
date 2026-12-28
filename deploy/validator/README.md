@@ -339,9 +339,13 @@ gossip with. (Opening inbound 26656 is not required for this.)
   note above). Not required to validate; a follow-up to document for the public
   method.
 - **Software upgrades:** at a governance `x/upgrade` halt height the node stops and
-  waits for the new binary — bump `SOVR_NODE_IMAGE` in `.env` to the new release
-  digest and `docker compose up -d` to resume. (Watch Sovren's upgrade
-  announcements for the plan name + height.)
+  waits for the new binary. Set **both** `SOVR_NODE_IMAGE` and `BINARY_SHA256` in
+  `.env` to the new release's values, then `docker compose up -d` to resume. The
+  two change together: this repo's `.env.example` carries the pair for the
+  current release, and Sovren's upgrade announcement gives the same pair (plus
+  the plan name and height). The entrypoint checks the `sovrd` in the image
+  against `BINARY_SHA256` on every start, so changing only the image makes the
+  node refuse to start with `sovrd binary checksum mismatch`.
 - **Key rotation / decommission:** unbond/redelegate, then remove the node; the
   consensus key cannot be rotated in place without a new validator.
 

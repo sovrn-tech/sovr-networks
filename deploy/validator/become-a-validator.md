@@ -177,7 +177,9 @@ your **outbound** path to the seeds is blocked. Add reliable `persistent_peers`
 - **Software upgrades.** At a governance `x/upgrade` halt height the node stops and
   waits for the new binary. Follow Sovren's upgrade announcements (plan name +
   height) and update the image/chart version before the height. (Docker Compose:
-  bump `SOVR_NODE_IMAGE`; Helm: bump the chart version so cosmovisor swaps.)
+  set both `SOVR_NODE_IMAGE` and `BINARY_SHA256` to the new release's values;
+  changing only the image makes the node refuse to start. Helm: bump the chart
+  version so cosmovisor swaps.)
 - **Unbonding.** The unbonding period is **21 days** — undelegations and a
   decommission wait that long.
 
