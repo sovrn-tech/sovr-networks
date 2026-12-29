@@ -4,6 +4,25 @@ All notable changes to the published network metadata in this repository are
 recorded here. Dates are UTC. This repository is updated on every chain release,
 on IBC route establishment, and on any change to a published value.
 
+## 2026-12-18 — Node software release v0.28.1 (consensus: Wasm disable from height 3382821)
+
+- Published the node software release [v0.28.1](https://github.com/sovrn-tech/sovr-networks/releases/tag/v0.28.1)
+  (`sovrd-v0.28.1-linux-amd64-musl` — a statically linked daemon that needs no `libwasmvm` — plus
+  `restore-snapshot.sh` and checksums) and the container image `ghcr.io/sovrn-tech/sovrd:v0.28.1` (index `sha256:aca2ae1b14667d566be5d804463736a4ddb700aa6bfe1a617a448e05c973839c`,
+  cosign-signed; linux/amd64 child `sha256:d87a8865ffdfa0b498e68de38e3aba1dfa7f6e2e914156267316e6c34755bbfc`)
+  — the exact digest the mainnet fleet runs. Emergency patch.
+- **Consensus-affecting, height-gated.** `x/wasmguard` disables all CosmWasm execution from height
+  3382821. It is **not** a governance upgrade: no plan, no halt. A v0.28.0 node that applies block
+  3382821 forks off `sovr-1`; it must roll back to 3382820 on v0.28.1. See
+  [mainnet/joining.md](mainnet/joining.md#wasm-disable-at-height-3382821-v0281-no-governance-plan).
+- Go toolchain 1.26.10 → 1.26.11, and dependency fixes for govulncheck findings in
+  `klauspost/compress` and `x/crypto`.
+- Checksums: `sovrd-v0.28.1-linux-amd64-musl` sha256
+  `b81c58f50a0048644851a06c9f7c14e9152f4ab96a97dcf8002258ceaf39e510`; `restore-snapshot.sh` sha256
+  `45d18caa5ef17f5c7afdd14fd54acafef169ba2d3495a978e74b53253031fc1b`. The glibc `sovrd` inside the
+  image has sha256 `45df1d5e0ce861c5b3db66c3fbb6ec65afe03ce8a587aad73502cdbfc9fe61f2` (the
+  `BINARY_SHA256` value for docker-compose validators).
+
 ## 2026-11-09 — Node software release v0.28.0 (consensus: governance upgrade `v0.28.0-security-hardening` at height 2819382)
 
 - Published the node software release [v0.28.0](https://github.com/sovrn-tech/sovr-networks/releases/tag/v0.28.0)

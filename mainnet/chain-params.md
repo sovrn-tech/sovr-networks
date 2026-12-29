@@ -75,16 +75,16 @@ floor applies normally. Both values are governance-tunable; read them live:
 curl -s https://api.sovrchain.net/sovr/globalfee/v1/params | jq .params
 ```
 
-## Software versions (release v0.28.0)
+## Software versions (release v0.28.1)
 
 | Component | Version |
 |---|---|
-| Application | v0.28.0 |
+| Application | v0.28.1 |
 | Cosmos SDK | v0.53.8 |
 | CometBFT | v0.38.23 |
 | ibc-go | v10.5.0 |
 | CosmWasm (wasmd) | v0.60.7 |
-| Go toolchain | 1.26.10 |
+| Go toolchain | 1.26.11 |
 
 ## Ports (default node configuration)
 
@@ -115,7 +115,7 @@ shasum -a 256 -c genesis.sha256
 ---
 
 *Source note: values verified by the Sovren team against the live network and
-the v0.28.0 release manifest, 2026-11-09.*
+the v0.28.1 release manifest, 2026-12-18.*
 
 ## Governance
 

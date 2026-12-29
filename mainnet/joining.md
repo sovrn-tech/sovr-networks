@@ -7,11 +7,11 @@ are in [`chain-params.md`](./chain-params.md).
 
 Node software is published on this repository's
 [releases page](https://github.com/sovrn-tech/sovr-networks/releases). The current mainnet release
-is [v0.28.0](https://github.com/sovrn-tech/sovr-networks/releases/tag/v0.28.0):
+is [v0.28.1](https://github.com/sovrn-tech/sovr-networks/releases/tag/v0.28.1):
 
 | Artifact | Notes |
 |---|---|
-| `sovrd-v0.28.0-linux-amd64-musl` | The chain daemon. linux/amd64, **statically linked** — no shared libraries and no `libwasmvm` to install; runs on glibc and musl (Alpine) hosts alike |
+| `sovrd-v0.28.1-linux-amd64-musl` | The chain daemon. linux/amd64, **statically linked** — no shared libraries and no `libwasmvm` to install; runs on glibc and musl (Alpine) hosts alike |
 | `restore-snapshot.sh` | Optional helper that bootstraps a fresh node from a signed archive snapshot |
 | `checksums.txt` | SHA-256 of both; verify before running |
 
@@ -19,9 +19,9 @@ Container image — the build every Sovren mainnet node runs, and the artifact t
 signature covers:
 
 ```
-ghcr.io/sovrn-tech/sovrd:v0.28.0
-digest:       sha256:210c20c0636d6fb52e2b7633d7e852aca909cb88fee37454b97373d2be135aa1
-amd64 child:  sha256:0ad2e710bd33cf01620129ece5e5c71819c68ba520531e84bff72cfa69e04079
+ghcr.io/sovrn-tech/sovrd:v0.28.1
+digest:       sha256:aca2ae1b14667d566be5d804463736a4ddb700aa6bfe1a617a448e05c973839c
+amd64 child:  sha256:d87a8865ffdfa0b498e68de38e3aba1dfa7f6e2e914156267316e6c34755bbfc
 ```
 
 **Pin the digest, not the tag** — it is the exact image every Sovren mainnet node runs, so what you
@@ -30,16 +30,34 @@ pin it, and verify it with `cosign verify --key cosign.pub ghcr.io/sovrn-tech/so
 ([`cosign.pub`](../cosign.pub)). The `amd64 child` line (the linux/amd64 image in the index) is for
 reference only and carries no signature of its own.
 
-**The downloadable `sovrd-v0.28.0-linux-amd64-musl` is a separate, statically linked build of the
-same `v0.28.0` source tag — it is not extracted from the container image**, and the glibc `sovrd`
+**The downloadable `sovrd-v0.28.1-linux-amd64-musl` is a separate, statically linked build of the
+same `v0.28.1` source tag — it is not extracted from the container image**, and the glibc `sovrd`
 inside the image has a different checksum. The cosign signature above therefore says nothing about
 the download. Verify it against `checksums.txt` from the same release page (sha256
-`dad7f46ee8b73b9b7beb58e0f2c9be053a98b8955f035cd43d164a6d412a7e3a`) before running it, and prefer
-the signed container where your setup allows.
+`b81c58f50a0048644851a06c9f7c14e9152f4ab96a97dcf8002258ceaf39e510`) before running it, and prefer
+the signed container where your setup allows. There is no glibc download for v0.28.1.
 
 Do not run binaries or images obtained from any other source claiming to be Sovren node software —
 this repository's releases page and the `ghcr.io/sovrn-tech` registry are the only official
 channels.
+
+### Wasm disable at height 3382821 (v0.28.1, no governance plan)
+
+v0.28.1 is a **node-binary swap, not an `x/upgrade` plan**: no plan exists and cosmovisor has
+nothing to switch. The binary disables all CosmWasm execution from **height 3382821**. A node on
+v0.28.0 that applies block 3382821 computes a different state and **forks off `sovr-1`**.
+
+- **Node not yet at height 3382821:** stop it, replace `sovrd` with v0.28.1, start it.
+- **Node at or past height 3382821 on v0.28.0:** it holds divergent state. Stop it, install v0.28.1,
+  run `sovrd rollback` (without `--hard`) until the node is at height 3382820, then start it so it
+  replays 3382821 under v0.28.1. If the rollback fails, resync from a node on v0.28.1 or from a
+  snapshot made after the correction.
+- **Cosmovisor:** put the v0.28.1 binary in `<DAEMON_HOME>/cosmovisor/current/bin/sovrd` (or
+  repoint `current`), then restart.
+- **Compatibility range:** v0.28.1 replays heights 2819382–3382820 identically to v0.28.0, and is
+  **required** from 3382821. Heights below 2819382 still follow the ladder below.
+- **Snapshots:** a snapshot at or above 3382821 needs v0.28.1. A snapshot at or above 3382821
+  made before the correction holds the divergent state and is unusable, even with v0.28.1.
 
 ### Upgrade at height 2819382 (v0.28.0, governance plan `v0.28.0-security-hardening`)
 
@@ -55,10 +73,10 @@ plan, so the normal Cosmos SDK upgrade mechanics apply:
   `UPGRADE "v0.28.0-security-hardening" NEEDED at height: 2819382` (and writes
   `data/upgrade-info.json`). Stop it, replace the binary with v0.28.0, start it. Do **not** start
   v0.28.0 before your node has reached that height.
-- **Binary ladder when catching up:** heights 2633375–2819381 need v0.27.4; 2819382 and above need
-  v0.28.0. A node syncing from an older height runs v0.27.4 until it halts at 2819382, then switches
-  (cosmovisor does this for you).
-- **Snapshots:** a snapshot taken at or above height 2819382 needs v0.28.0 from the start. A
+- **Binary ladder when catching up:** heights 2633375–2819381 need v0.27.4; 2819382–3382820 need
+  v0.28.0 or v0.28.1; 3382821 and above need v0.28.1. A node syncing from an older height runs
+  v0.27.4 until it halts at 2819382, then switches (cosmovisor does this for you).
+- **Snapshots:** a snapshot taken at height 2819382–3382820 needs v0.28.0 or v0.28.1 from the start (v0.28.1 for 3382821 and above). A
   pre-upgrade snapshot at or above 2633375 starts under v0.27.4 and switches at the halt.
 - **What changed:** see the [CHANGELOG](../CHANGELOG.md) entry of 2026-11-09 — security hardening
   across several modules and the conversion of node-license tranches T02–T09 to fixed price. No
