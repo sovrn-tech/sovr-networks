@@ -194,7 +194,7 @@ provider that accepts only listed addresses refuses the others. If it changes
 
 ### 2.2 Create the checkpoint bucket
 
-One bucket per seat. Everyone may read the objects; only your seat may write.
+One bucket per seat. Everyone may read and list it; only your seat may write.
 Replace `N` with your seat number and pick a globally unique name:
 
 ```sh
@@ -203,13 +203,16 @@ R=us-east-1
 aws s3api create-bucket --bucket "$B" --region "$R" \
   $( [ "$R" = us-east-1 ] || echo --create-bucket-configuration LocationConstraint="$R" )
 
-# allow a public-read bucket policy (objects only; no public listing or writing)
+# allow a public bucket policy: anyone may read and list (never write)
 aws s3api put-public-access-block --bucket "$B" --public-access-block-configuration \
   BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=false,RestrictPublicBuckets=false
 aws s3api put-bucket-policy --bucket "$B" --policy "{
   \"Version\": \"2012-10-17\",
-  \"Statement\": [{\"Sid\": \"PublicRead\", \"Effect\": \"Allow\", \"Principal\": \"*\",
-    \"Action\": \"s3:GetObject\", \"Resource\": \"arn:aws:s3:::$B/*\"}]}"
+  \"Statement\": [
+    {\"Sid\": \"PublicRead\", \"Effect\": \"Allow\", \"Principal\": \"*\",
+     \"Action\": \"s3:GetObject\", \"Resource\": \"arn:aws:s3:::$B/*\"},
+    {\"Sid\": \"PublicList\", \"Effect\": \"Allow\", \"Principal\": \"*\",
+     \"Action\": \"s3:ListBucket\", \"Resource\": \"arn:aws:s3:::$B\"}]}"
 
 # a user that can only write to this bucket
 aws iam create-user --user-name "$B-writer"
@@ -219,6 +222,17 @@ aws iam put-user-policy --user-name "$B-writer" --policy-name write-checkpoints 
     {\"Effect\": \"Allow\", \"Action\": [\"s3:PutObject\", \"s3:GetObject\", \"s3:DeleteObject\"], \"Resource\": \"arn:aws:s3:::$B/*\"},
     {\"Effect\": \"Allow\", \"Action\": [\"s3:ListBucket\"], \"Resource\": \"arn:aws:s3:::$B\"}]}"
 aws iam create-access-key --user-name "$B-writer"   # prints AccessKeyId + SecretAccessKey: keep them for Part 3
+```
+
+**Public listing is required.** The validator reads its own bucket without
+credentials, and before its first checkpoint `checkpoint_latest_index.json`
+doesn't exist yet. Without public `s3:ListBucket`, S3 answers that read with
+`AccessDenied` instead of "no such key", and the validator retries forever
+without ever signing. Listing shows only the checkpoint file names, which are
+public anyway. Check it: a missing key must give 404, not 403:
+
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' "https://$B.s3.$R.amazonaws.com/base/no-such-file"   # 404
 ```
 
 📤 Send Sovren operations the bucket URL: `https://$B.s3.$R.amazonaws.com/`.
@@ -794,6 +808,7 @@ These are from README §9:
 | Validator: `waiting for the gate …` for over 10 minutes | The gate isn't passing | Read the gate log; it says which check failed |
 | Validator: `Insufficient funds` | The announce transaction can't pay its fee | Fund the address the log names (§3A.3) |
 | Validator: `NoSuchBucket` or `AccessDenied` | Wrong bucket name or region, or wrong credentials | Check `.env` or `seat-env` and the bucket credential |
+| Validator-base: `AccessDenied` retried over and over in `TipCheckpointSubmitter`, and no checkpoint in the bucket | The bucket policy allows public `GetObject` but not `ListBucket`, so S3 hides the missing `checkpoint_latest_index.json` | Add the `PublicList` statement (§2.2); no restart needed |
 | Validator indexing errors for old SOVR heights | Your SOVR node lacks history back to `index.from` | Restore it from the archive snapshot (§2.3) |
 | Kubernetes: `CreateContainerConfigError … not found` | A ConfigMap or Secret from 3B.2–3B.4 is missing | Create it; the pod starts by itself |
 | Validator: `HYP_VALIDATOR_KEY is not exactly 0x + 64 hex` | The key in `.env` or in `seat-keys` has extra characters, typically a trailing newline from a key file made by an older key script | Kubernetes: recreate `seat-keys` from files that are exactly 66 bytes (§3B.2). Never print the key to look at it |

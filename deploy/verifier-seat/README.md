@@ -101,7 +101,7 @@ localhost.
 
 Accounts and endpoints:
 
-- An **S3 bucket** you own: objects public-read, writes only by a credential
+- An **S3 bucket** you own: public read and list, writes only by a credential
   you keep on the seat host. This recipe is S3-only. The agent also supports
   GCS (`checkpointSyncer.type gcs` with a service-account file), but the
   compose file and `.env.example` here do not wire it; ask Sovren operations
@@ -206,7 +206,8 @@ Fund the announce transactions:
 
 ### 5.3 Bucket
 
-Create the bucket, allow anonymous `GetObject` on all objects, and create an
+Create the bucket, allow anonymous `GetObject` on all objects and anonymous
+`ListBucket` on the bucket (GETTING-STARTED §2.2 says why), and create an
 access key that can write to it. Put the credential in `.env`. The agents
 write `checkpoint_<index>.json` files and a `checkpoint_latest_index.json`
 marker under `sovr/` and `base/`; nothing else lives there.
